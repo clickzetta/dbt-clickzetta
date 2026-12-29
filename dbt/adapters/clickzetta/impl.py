@@ -279,8 +279,15 @@ class ClickZettaAdapter(SQLAdapter):
 
         relations = []
         quote_policy = {"database": False, "schema": True, "identifier": True}
+        # Read SHOW TABLES by column name: newer engines append columns (e.g. is_semantic_view)
+        column_names = [c.lower() for c in results.column_names]
         for row in results:
-            _schema, _identifier, _is_view, _is_materialized_view, _, _is_dynamic = row
+            row_dict = dict(zip(column_names, row))
+            _schema = row_dict["schema_name"]
+            _identifier = row_dict["table_name"]
+            _is_view = row_dict.get("is_view")
+            _is_materialized_view = row_dict.get("is_materialized_view")
+            _is_dynamic = row_dict.get("is_dynamic")
             try:
                 if _is_view:
                     _type = ClickZettaRelationType.View

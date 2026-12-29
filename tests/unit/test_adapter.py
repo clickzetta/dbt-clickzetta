@@ -156,6 +156,59 @@ class TestClickZettaAdapter(unittest.TestCase):
         result = adapter.get_columns_in_relation(stream_rel)
         self.assertEqual(result, [])
 
+    # --- list_relations_without_caching ---
+
+    _SHOW_TABLES_COLS_6 = [
+        "schema_name", "table_name", "is_view", "is_materialized_view", "is_external", "is_dynamic",
+    ]
+    _SHOW_TABLES_COLS_7 = _SHOW_TABLES_COLS_6 + ["is_semantic_view"]
+
+    def _list_relations(self, show_tables):
+        config = self._get_target_http(self.project_cfg)
+        adapter = ClickZettaAdapter(config, MP_CONTEXT)
+        schema_rel = ClickZettaRelation.create(database="ws", schema="s")
+        with mock.patch.object(adapter, "check_schema_exists", return_value=True), \
+                mock.patch.object(adapter, "execute_macro", return_value=show_tables), \
+                mock.patch.object(adapter, "execute", side_effect=Exception("no streams")):
+            return {r.identifier: r.type for r in adapter.list_relations_without_caching(schema_rel)}
+
+    def test_list_relations_show_tables_6_columns(self):
+        """Older engines: SHOW TABLES returns 6 columns."""
+        table = agate.Table([
+            ["s", "t1", False, False, False, False],
+            ["s", "v1", True, False, False, False],
+            ["s", "mv1", False, True, False, False],
+            ["s", "dt1", False, False, False, True],
+        ], self._SHOW_TABLES_COLS_6)
+        self.assertEqual(self._list_relations(table), {
+            "t1": ClickZettaRelationType.Table,
+            "v1": ClickZettaRelationType.View,
+            "mv1": ClickZettaRelationType.MaterializedView,
+            "dt1": ClickZettaRelationType.DynamicTable,
+        })
+
+    def test_list_relations_show_tables_7_columns(self):
+        """Newer engines append is_semantic_view; must not break unpacking."""
+        table = agate.Table([
+            ["s", "t1", False, False, False, False, False],
+            ["s", "v1", True, False, False, False, False],
+            ["s", "mv1", False, True, False, False, False],
+            ["s", "dt1", False, False, False, True, False],
+        ], self._SHOW_TABLES_COLS_7)
+        self.assertEqual(self._list_relations(table), {
+            "t1": ClickZettaRelationType.Table,
+            "v1": ClickZettaRelationType.View,
+            "mv1": ClickZettaRelationType.MaterializedView,
+            "dt1": ClickZettaRelationType.DynamicTable,
+        })
+
+    def test_list_relations_show_tables_uppercase_column_names(self):
+        """Column names are matched case-insensitively."""
+        table = agate.Table([
+            ["s", "dt1", False, False, False, True, False],
+        ], [c.upper() for c in self._SHOW_TABLES_COLS_7])
+        self.assertEqual(self._list_relations(table), {"dt1": ClickZettaRelationType.DynamicTable})
+
     # --- standardize_grants_dict ---
 
     def _make_grants_table(self, rows):
